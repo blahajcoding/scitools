@@ -15,9 +15,11 @@ export function wrap(text, max = 26) {
   return lines.length ? lines : [''];
 }
 const textLines = (lines, x, y, size = 16, anchor = 'start', color = '#26343b', lineHeight = size * 1.4) => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-family="Arial, sans-serif" font-size="${size}">${lines.map((s, i) => `<tspan x="${x}" y="${y + i * lineHeight}">${esc(s)}</tspan>`).join('')}</text>`;
-// Approximate Arial advance widths (em) so card text wraps by rendered width, not character count.
+// Card text wraps by rendered width: measured with canvas in the browser, conservative Arial estimates elsewhere.
 const GLYPH = [[/[ijl.,:;'|!]/, .28], [/[ ftrI()[\]\-]/, .34], [/[ckvxyzsJ"]/, .52], [/[mw]/, .84], [/[MW]/, .95], [/[CDGHNOQRU&]/, .73], [/[A-Z]/, .68], [/[0-9a-z]/, .57]];
-export const textWidth = (s, size) => [...String(s)].reduce((w, c) => w + size * (c.codePointAt(0) > 0x2e7f ? 1 : (GLYPH.find(([r]) => r.test(c))?.[1] ?? .8)), 0);
+const ctx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
+const estimate = (s, size) => [...String(s)].reduce((w, c) => w + size * (c.codePointAt(0) > 0x2e7f ? 1 : (GLYPH.find(([r]) => r.test(c))?.[1] ?? 1.05)), 0);
+export const textWidth = (s, size) => { if (!ctx) return estimate(s, size); ctx.font = `${size}px Arial, sans-serif`; return Math.max(ctx.measureText(String(s)).width, estimate(s, size) * .9); };
 export function wrapWidth(text, maxWidth, size) {
   const lines = []; let line = '';
   const fits = s => textWidth(s, size) <= maxWidth;

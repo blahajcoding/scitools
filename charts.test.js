@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {esc,clamp,wrap,radarSVG,mapSVG,nodeHeight} from './charts.js';
+import {esc,clamp,wrap,radarSVG,mapSVG,nodeHeight,cardLayout,textWidth,CARD_WIDTH} from './charts.js';
 const vars=n=>Array.from({length:n},(_,i)=>({label:`Axis ${i+1}`,value:i%11}));
 const nodes=[{id:'a',title:'A < B',notes:'Research & evidence',source:'https://example.org/?a=1&b=2',x:100,y:100,color:'#e7f3ef'},{id:'b',title:'Second thought',notes:'A long note '.repeat(50),source:'Paper 2',x:500,y:300,color:'#e7f3ef'}];
 test('escapes XML and attribute injection',()=>assert.equal(esc('<script a="x">&\''),'&lt;script a=&quot;x&quot;&gt;&amp;&apos;'));
@@ -18,3 +18,11 @@ test('map expands to include full long notes',()=>assert.ok(nodeHeight(nodes[1])
 test('map supports empty state and ignores stale links',()=>{assert.ok(mapSVG('',[],[]).includes('<svg'));assert.ok(!mapSVG('',nodes,[{from:'missing',to:'b'}]).includes('<line '));});
 test('unsafe card colours are not interpolated',()=>{assert.ok(!mapSVG('',[{...nodes[0],color:'red" onload="bad'}],[]).includes('onload'));});
 test('export bounds account for far apart cards',()=>{const s=mapSVG('',[{...nodes[0],x:9999,y:9999},nodes[1]],[]);assert.ok(Number(s.match(/width="([\d.]+)"/)[1])>9000);assert.ok(!s.includes('NaN'));});
+test('map and radar titles can be omitted from exports',()=>{const m=mapSVG('Secret title',nodes,[],{showTitle:false});assert.ok(!m.includes('Secret title'));assert.ok(m.includes('Second thought'));assert.ok(mapSVG('Secret title',nodes,[]).includes('Secret title'));const r=radarSVG('Radar heading',vars(5),undefined,{showTitle:false});assert.ok(!r.includes('Radar heading'));assert.ok(radarSVG('Radar heading',vars(5)).includes('Radar heading'));});
+test('removing the title crops the map export height',()=>{const h=s=>Number(s.match(/height="([\d.]+)"/)[1]);assert.ok(h(mapSVG('T',nodes,[],{showTitle:false}))<h(mapSVG('T',nodes,[])));});
+test('export cards fit their wrapped text',()=>{for(const node of [nodes[0],nodes[1],{...nodes[0],title:'A much longer idea title that wraps over several lines'},{...nodes[0],notes:'line one\nline two\n\nline four'}])for(const research of [true,false]){const {blocks,height}=cardLayout(node,research);const last=blocks.at(-1);assert.ok(last.y+(last.lines.length-1)*last.font.lineHeight+last.font.size*.25<height-12,'last line sits inside the card padding');}});
+test('cards without notes are not padded with blank lines',()=>{const bare={...nodes[0],notes:'',source:''};assert.equal(nodeHeight(bare),nodeHeight(bare,false));assert.ok(nodeHeight(bare)<80);assert.ok(nodeHeight({...bare,title:'word '.repeat(20)})>nodeHeight(bare));});
+test('note line breaks are kept in exports',()=>{const s=mapSVG('',[{...nodes[0],notes:'first\nsecond'}],[]);assert.ok(/>first<\/tspan><tspan[^>]*>second</.test(s));});
+test('maps export ideas at negative coordinates',()=>{const s=mapSVG('',[{...nodes[0],x:-500,y:-300},nodes[1]],[{from:'a',to:'b'}]);assert.ok(s.includes('viewBox="-540'));assert.ok(!s.includes('NaN'));});
+test('export card lines fit the card width even with wide glyphs',()=>{for(const title of ['@'.repeat(16),'%#~^'.repeat(6),'WMWMWMWMWMWMWMWMWMWMWMWM — wide-glyph rendering sample','M'.repeat(60),'iiiiiiiiii '.repeat(8)]){const {blocks}=cardLayout({...nodes[0],title});for(const b of blocks)for(const l of b.lines)assert.ok(textWidth(l,b.font.size)<=CARD_WIDTH-40,l);}});
+test('blank note lines keep their vertical space in exports',()=>{const svg=mapSVG('',[{...nodes[0],notes:'one\n\ntwo',source:''}],[],{showTitle:false});const ys=[...svg.matchAll(/<tspan x="[^"]+" y="([^"]+)">(one|two|)<\/tspan>/g)].map(m=>+m[1]);const one=ys.at(-3),blank=ys.at(-2),two=ys.at(-1);assert.equal(blank-one,19);assert.equal(two-blank,19);});

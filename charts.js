@@ -14,8 +14,24 @@ export function wrap(text, max = 26) {
   if (line) lines.push(line);
   return lines.length ? lines : [''];
 }
-const textLines = (lines, x, y, size = 16, anchor = 'start', color = '#26343b', lineHeight = size * 1.4) => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-family="Arial, sans-serif" font-size="${size}">${lines.map((s, i) => `<tspan x="${x}" dy="${i ? lineHeight : 0}">${esc(s)}</tspan>`).join('')}</text>`;
-const wrapParagraphs = (text, max) => String(text).replace(/\s+$/, '').split(/\r?\n/).flatMap(p => wrap(p, max));
+const textLines = (lines, x, y, size = 16, anchor = 'start', color = '#26343b', lineHeight = size * 1.4) => `<text x="${x}" y="${y}" text-anchor="${anchor}" fill="${color}" font-family="Arial, sans-serif" font-size="${size}">${lines.map((s, i) => `<tspan x="${x}" y="${y + i * lineHeight}">${esc(s)}</tspan>`).join('')}</text>`;
+// Approximate Arial advance widths (em) so card text wraps by rendered width, not character count.
+const GLYPH = [[/[ijl.,:;'|!]/, .28], [/[ ftrI()[\]\-]/, .34], [/[ckvxyzsJ"]/, .52], [/[mw]/, .84], [/[MW]/, .95], [/[CDGHNOQRU&]/, .73], [/[A-Z]/, .68], [/[0-9a-z]/, .57]];
+export const textWidth = (s, size) => [...String(s)].reduce((w, c) => w + size * (c.codePointAt(0) > 0x2e7f ? 1 : (GLYPH.find(([r]) => r.test(c))?.[1] ?? .8)), 0);
+export function wrapWidth(text, maxWidth, size) {
+  const lines = []; let line = '';
+  const fits = s => textWidth(s, size) <= maxWidth;
+  for (const word of String(text).split(/\s+/).filter(Boolean)) {
+    const joined = line ? line + ' ' + word : word;
+    if (fits(joined)) { line = joined; continue; }
+    if (line) lines.push(line);
+    line = '';
+    for (const c of word) { if (line && !fits(line + c)) { lines.push(line); line = ''; } line += c; }
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
+const wrapParagraphs = (text, maxWidth, size) => String(text).replace(/\s+$/, '').split(/\r?\n/).flatMap(p => wrapWidth(p, maxWidth, size));
 const svg = (w,h,body) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" role="img">${body}</svg>`;
 export function radarSVG(title, variables, experiments, {showTitle = true} = {}) {
   if (variables.length < 3) throw new Error('Add at least three variables');
@@ -60,12 +76,13 @@ export function radarSVG(title, variables, experiments, {showTitle = true} = {})
 // Export card layout. Line heights match the rendered tspans so text never spills past a card.
 export const CARD_WIDTH = 280;
 const CARD = {padX: 20, padY: 18, gap: 10};
-const TITLE = {size: 18, lineHeight: 24, chars: 24}, NOTE = {size: 13, lineHeight: 19, chars: 36}, SOURCE = {size: 11, lineHeight: 16, chars: 40};
+const TITLE = {size: 18, lineHeight: 24}, NOTE = {size: 13, lineHeight: 19}, SOURCE = {size: 11, lineHeight: 16};
+const INNER = CARD_WIDTH - 2 * CARD.padX;
 const baseline = (top, f) => top + (f.lineHeight - f.size) / 2 + f.size * 0.82;
 export function cardLayout(node, includeResearch = true) {
-  const title = wrap(node.title || 'Untitled', TITLE.chars);
-  const notes = includeResearch && String(node.notes || '').trim() ? wrapParagraphs(node.notes, NOTE.chars) : [];
-  const source = includeResearch && String(node.source || '').trim() ? wrap(node.source, SOURCE.chars) : [];
+  const title = wrapWidth(node.title || 'Untitled', INNER, TITLE.size);
+  const notes = includeResearch && String(node.notes || '').trim() ? wrapParagraphs(node.notes, INNER, NOTE.size) : [];
+  const source = includeResearch && String(node.source || '').trim() ? wrapWidth(node.source, INNER, SOURCE.size) : [];
   const blocks = [];
   let y = CARD.padY;
   for (const [lines, font, color] of [[title, TITLE, '#26343b'], [notes, NOTE, '#26343b'], [source, SOURCE, '#426a70']]) {

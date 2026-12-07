@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {esc,clamp,wrap,radarSVG,mapSVG,nodeHeight,cardLayout} from './charts.js';
+import {esc,clamp,wrap,radarSVG,mapSVG,nodeHeight,cardLayout,textWidth,CARD_WIDTH} from './charts.js';
 const vars=n=>Array.from({length:n},(_,i)=>({label:`Axis ${i+1}`,value:i%11}));
 const nodes=[{id:'a',title:'A < B',notes:'Research & evidence',source:'https://example.org/?a=1&b=2',x:100,y:100,color:'#e7f3ef'},{id:'b',title:'Second thought',notes:'A long note '.repeat(50),source:'Paper 2',x:500,y:300,color:'#e7f3ef'}];
 test('escapes XML and attribute injection',()=>assert.equal(esc('<script a="x">&\''),'&lt;script a=&quot;x&quot;&gt;&amp;&apos;'));
@@ -24,3 +24,5 @@ test('export cards fit their wrapped text',()=>{for(const node of [nodes[0],node
 test('cards without notes are not padded with blank lines',()=>{const bare={...nodes[0],notes:'',source:''};assert.equal(nodeHeight(bare),nodeHeight(bare,false));assert.ok(nodeHeight(bare)<80);assert.ok(nodeHeight({...bare,title:'word '.repeat(20)})>nodeHeight(bare));});
 test('note line breaks are kept in exports',()=>{const s=mapSVG('',[{...nodes[0],notes:'first\nsecond'}],[]);assert.ok(/>first<\/tspan><tspan[^>]*>second</.test(s));});
 test('maps export ideas at negative coordinates',()=>{const s=mapSVG('',[{...nodes[0],x:-500,y:-300},nodes[1]],[{from:'a',to:'b'}]);assert.ok(s.includes('viewBox="-540'));assert.ok(!s.includes('NaN'));});
+test('export card lines fit the card width even with wide glyphs',()=>{for(const title of ['WMWMWMWMWMWMWMWMWMWMWMWM — wide-glyph rendering sample','M'.repeat(60),'iiiiiiiiii '.repeat(8)]){const {blocks}=cardLayout({...nodes[0],title});for(const b of blocks)for(const l of b.lines)assert.ok(textWidth(l,b.font.size)<=CARD_WIDTH-40,l);}});
+test('blank note lines keep their vertical space in exports',()=>{const svg=mapSVG('',[{...nodes[0],notes:'one\n\ntwo',source:''}],[],{showTitle:false});const ys=[...svg.matchAll(/<tspan x="[^"]+" y="([^"]+)">(one|two|)<\/tspan>/g)].map(m=>+m[1]);const one=ys.at(-3),blank=ys.at(-2),two=ys.at(-1);assert.equal(blank-one,19);assert.equal(two-blank,19);});
